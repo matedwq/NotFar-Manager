@@ -364,7 +364,7 @@ Listing findFilesBySize(std::wstring path, SizeFilter filter, Sort sort, Progres
     const auto root = nativePath(dir->path);
     const auto prefixLength = childPath(root, {}).size();
     std::size_t visited = 0;
-    if (limit) {
+    if (filter.direction == SizeDirection::Smaller ? filter.limit != 0 : filter.limit != ~std::uint64_t{0}) {
         const auto error = walkTree(root, progress, [&](const std::wstring& item, Node node, Visit phase) -> DWORD {
             if (phase != Visit::Entry) return ERROR_SUCCESS;
             if (item == root && (!node.folder() || node.link())) return ERROR_DIRECTORY;
