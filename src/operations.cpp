@@ -356,7 +356,7 @@ std::wstring quoteArgument(Name input) {
 
 } // namespace
 
-Listing findSmallFiles(std::wstring path, std::uint64_t limit, Sort sort, Progress& progress) {
+Listing findFilesBySize(std::wstring path, SizeFilter filter, Sort sort, Progress& progress) {
     progress.phase = Phase::Search;
     auto dir = std::make_shared<Directory>();
     dir->path = std::move(path);
@@ -364,12 +364,12 @@ Listing findSmallFiles(std::wstring path, std::uint64_t limit, Sort sort, Progre
     const auto root = nativePath(dir->path);
     const auto prefixLength = childPath(root, {}).size();
     std::size_t visited = 0;
-    if (limit) {
+    if (filter.direction == SizeDirection::Smaller ? filter.limit != 0 : filter.limit != ~std::uint64_t{0}) {
         const auto error = walkTree(root, progress, [&](const std::wstring& item, Node node, Visit phase) -> DWORD {
             if (phase != Visit::Entry) return ERROR_SUCCESS;
             if (item == root && (!node.folder() || node.link())) return ERROR_DIRECTORY;
             if (node.folder() && node.link()) ++dir->skippedFolders;
-            if (!node.folder() && !node.link() && node.size < limit) {
+            if (!node.folder() && !node.link() && filter.matches(node.size)) {
                 dir->add(Name(item).substr(prefixLength), node.size, false);
             }
             if ((++visited & 1023) == 0) progress.done = visited;

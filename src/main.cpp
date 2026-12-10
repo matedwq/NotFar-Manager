@@ -31,8 +31,8 @@ constexpr COLORREF marked = RGB(191, 25, 40);
 constexpr COLORREF activeTint = RGB(214, 237, 238);
 constexpr int firstPanelId = 300;
 enum Control {
-    Threshold = 200, SelectSmall, DeleteSelected, ClearSelected, StopOperation, LanguageChoice,
-    SelectAll, BatchRename, Refresh, IncludeSubfolders
+    Threshold = 200, SelectSize, DeleteSelected, ClearSelected, StopOperation, LanguageChoice,
+    SelectAll, BatchRename, Refresh, IncludeSubfolders, About
 };
 enum PanelControl { Drive, Path, Up, List, Status };
 
@@ -102,7 +102,7 @@ struct Pane {
     Sort requestedSort;
     Job<Listing> job;
     std::wstring pendingPath;
-    std::optional<std::uint64_t> pendingLimit;
+    std::optional<SizeFilter> pendingFilter;
     std::vector<std::uint8_t> selected;
     std::shared_ptr<const Directory> previousDirectory;
     std::vector<std::uint8_t> previousSelection;
@@ -213,6 +213,7 @@ struct App {
     HWND help = nullptr;
     HWND activity = nullptr;
     HWND languageChoice = nullptr;
+    HWND aboutButton = nullptr;
     HWND progress = nullptr;
     HWND stop = nullptr;
     HFONT font = nullptr;
@@ -221,6 +222,7 @@ struct App {
     UINT dpi = 96;
     int panelY = 58;
     Language language = Language::English;
+    SizeDirection sizeDirection = SizeDirection::Smaller;
     Pane panes[2];
     int active = 0;
     int dragSource = -1;
@@ -270,7 +272,11 @@ struct App {
     void redrawSelection(Pane& pane);
     void clickFile(Pane& pane, int row, bool ctrl, bool shift);
     void resetSelection(Pane& pane);
-    void selectSmaller();
+    const wchar_t* sizeLabel(SizeDirection direction) const;
+    void showSizeMenu();
+    void selectBySize(SizeDirection direction);
+    void showAbout();
+    static INT_PTR CALLBACK aboutCallback(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
     void selectAll();
     void clearSelection();
     void refresh();
@@ -346,7 +352,7 @@ void App::create() {
                      nullptr, &setting, &settingSize) == ERROR_SUCCESS && setting == 1) {
         language = Language::Russian;
     }
-    selectButton = make(0, L"BUTTON", L"", WS_TABSTOP, SelectSmall);
+    selectButton = make(0, L"BUTTON", L"", WS_TABSTOP, SelectSize);
     threshold = make(WS_EX_CLIENTEDGE, L"EDIT", L"2048", ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP, Threshold);
     SendMessageW(threshold, EM_LIMITTEXT, 20, 0);
     bytes = make(0, L"STATIC", L"", SS_CENTERIMAGE);
@@ -362,6 +368,7 @@ void App::create() {
     SendMessageW(progress, PBM_SETRANGE32, 0, 1000);
     stop = make(0, L"BUTTON", L"", WS_TABSTOP, StopOperation);
     languageChoice = make(0, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, LanguageChoice);
+    aboutButton = make(0, L"BUTTON", L"", WS_TABSTOP, About);
     SendMessageW(languageChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"English"));
     SendMessageW(languageChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Русский"));
     SendMessageW(languageChoice, CB_SETCURSEL, language == Language::Russian ? 1 : 0, 0);
@@ -438,9 +445,11 @@ void App::layout() {
         move(control, x, y + px(offsetY), px(w), px(h));
         x += px(w) + gap;
     };
-    const int languageX = width - margin - px(112);
+    const int aboutX = width - margin - px(104);
+    const int languageX = aboutX - gap - px(112);
     move(languageChoice, languageX, y + px(1), px(112), px(140));
-    top(selectButton, 192);
+    move(aboutButton, aboutX, y, px(104), px(28));
+    top(selectButton, 218);
     top(threshold, 82, 26, 1);
     top(bytes, 33);
     top(includeSubfolders, 160);
@@ -491,7 +500,8 @@ void App::layout() {
 }
 
 void App::localize() {
-    setText(selectButton, tr(L"Select files smaller than", L"Выделить файлы меньше"));
+    setText(selectButton, std::wstring(sizeLabel(sizeDirection)) + L" ▾");
+    setText(aboutButton, tr(L"About", L"О программе"));
     setText(bytes, tr(L"bytes", L"байт"));
     setText(includeSubfolders, tr(L"Include subfolders", L"Включая подпапки"));
     setText(deleteButton, tr(L"Delete selected", L"Удалить выделенное"));
@@ -548,6 +558,7 @@ void App::updateCommands() {
     EnableWindow(selectAllButton, enable && !pane.visible.order.empty());
     EnableWindow(refreshButton, !operation && (pane.visible.directory || !pane.pendingPath.empty()));
     EnableWindow(languageChoice, !operation);
+    EnableWindow(aboutButton, !operation);
     EnableWindow(renameButton, hasSelection);
     EnableWindow(deleteButton, hasSelection);
     EnableWindow(clearButton, hasSelection);
@@ -614,7 +625,7 @@ void App::startRead(Pane& pane, std::wstring path, bool force) {
         return readDirectory(path, sort, monitor);
     });
     pane.pendingPath = std::move(path);
-    pane.pendingLimit.reset();
+    pane.pendingFilter.reset();
     setText(pane.path, pane.pendingPath);
     if (pane.pendingPath.size() >= 3 && pane.pendingPath[1] == L':') {
         const auto drive = pane.pendingPath.substr(0, 3);
@@ -659,11 +670,11 @@ void App::consumeListing(Pane& pane) {
             pane.selectedBytes = 0;
         }
         pane.visible = std::move(listing);
-        if (newListing && (pane.visible.directory->recursive || pane.pendingLimit)) {
+        if (newListing && (pane.visible.directory->recursive || pane.pendingFilter)) {
             const auto& entries = pane.visible.directory->entries;
             for (Index i = 0; i < entries.size(); ++i) {
                 if (pane.visible.directory->recursive ||
-                    (!entries[i].folder() && entries[i].size < *pane.pendingLimit)) mark(pane, i, true);
+                    (!entries[i].folder() && pane.pendingFilter->matches(entries[i].size))) mark(pane, i, true);
             }
         }
         pane.parentRow = pane.hasParent();
@@ -701,7 +712,7 @@ void App::consumeListing(Pane& pane) {
         }
     }
     pane.pendingPath.clear();
-    pane.pendingLimit.reset();
+    pane.pendingFilter.reset();
     updatePane(pane);
     updateCommands();
     if (!reason.empty()) {
@@ -779,21 +790,46 @@ void App::resetSelection(Pane& pane) {
     pane.selectedBytes = 0;
 }
 
-void App::selectSmaller() {
+const wchar_t* App::sizeLabel(SizeDirection direction) const {
+    return direction == SizeDirection::Bigger
+        ? tr(L"Select files bigger than", L"Выделить файлы больше")
+        : tr(L"Select files smaller than", L"Выделить файлы меньше");
+}
+
+void App::showSizeMenu() {
+    if (!available(current())) return;
+    const auto menu = CreatePopupMenu();
+    if (!menu) throw GetLastError();
+    AppendMenuW(menu, MF_STRING | (sizeDirection == SizeDirection::Smaller ? MF_CHECKED : 0),
+                1, sizeLabel(SizeDirection::Smaller));
+    AppendMenuW(menu, MF_STRING | (sizeDirection == SizeDirection::Bigger ? MF_CHECKED : 0),
+                2, sizeLabel(SizeDirection::Bigger));
+    RECT button{};
+    GetWindowRect(selectButton, &button);
+    const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+                                        button.left, button.bottom, 0, window, nullptr);
+    DestroyMenu(menu);
+    if (command) selectBySize(command == 2 ? SizeDirection::Bigger : SizeDirection::Smaller);
+}
+
+void App::selectBySize(SizeDirection direction) {
     auto& pane = current();
     if (!available(pane)) return;
+    sizeDirection = direction;
+    setText(selectButton, std::wstring(sizeLabel(direction)) + L" ▾");
     const auto limit = parseNumber(controlText(threshold));
     if (!limit) {
         message(window, tr(L"Enter a nonnegative whole number of bytes.", L"Укажите размер в байтах целым неотрицательным числом."), appName, MB_OK | MB_ICONINFORMATION);
         SetFocus(threshold);
         return;
     }
+    const SizeFilter filter{*limit, direction};
     const auto& directory = *pane.visible.directory;
     rememberSelection(pane);
     if (SendMessageW(includeSubfolders, BM_GETCHECK, 0, 0) == BST_CHECKED) {
         pane.requestedSort = pane.sort;
-        pane.job.start([path = directory.path, limit = *limit, sort = pane.sort](Progress& monitor) {
-            return findSmallFiles(path, limit, sort, monitor);
+        pane.job.start([path = directory.path, filter, sort = pane.sort](Progress& monitor) {
+            return findFilesBySize(path, filter, sort, monitor);
         }, Phase::Search);
         pane.pendingPath = directory.path;
         updatePane(pane);
@@ -803,15 +839,83 @@ void App::selectSmaller() {
     }
     if (directory.recursive) {
         startRead(pane, directory.path, true);
-        pane.pendingLimit = *limit;
+        pane.pendingFilter = filter;
         SetFocus(pane.list);
         return;
     }
     const auto& entries = directory.entries;
-    for (Index i = 0; i < entries.size(); ++i) mark(pane, i, !entries[i].folder() && entries[i].size < *limit);
+    for (Index i = 0; i < entries.size(); ++i) mark(pane, i, !entries[i].folder() && filter.matches(entries[i].size));
     pane.anchor = -1;
     redrawSelection(pane);
     SetFocus(pane.list);
+}
+
+void App::showAbout() {
+    if (DialogBoxParamW(instance, MAKEINTRESOURCEW(IDD_ABOUT), window, aboutCallback,
+                        reinterpret_cast<LPARAM>(this)) == -1) throw GetLastError();
+}
+
+INT_PTR CALLBACK App::aboutCallback(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == WM_INITDIALOG) SetWindowLongPtrW(hwnd, DWLP_USER, lParam);
+    auto* app = reinterpret_cast<App*>(GetWindowLongPtrW(hwnd, DWLP_USER));
+    if (!app) return FALSE;
+    if (message == WM_INITDIALOG) {
+        try {
+            SetWindowTextW(hwnd, app->tr(L"About NotFar Manager", L"О программе NotFar Manager"));
+            SetDlgItemTextW(hwnd, IDC_ABOUT_TITLE, appName);
+#if defined(_M_ARM64)
+            constexpr auto architecture = L" (ARM64)";
+#elif defined(_M_X64)
+            constexpr auto architecture = L" (AMD64)";
+#else
+#error Unsupported NotFar architecture
+#endif
+            const std::wstring details = std::wstring(app->tr(L"Version: ", L"Версия: ")) + NOTFAR_VERSION_W + architecture
+                + L"\r\n" + app->tr(L"Author: ", L"Автор: ") + L"matedwq"
+                + L"\r\n" + app->tr(L"License: ", L"Лицензия: ") + L"MIT";
+            SetDlgItemTextW(hwnd, IDC_ABOUT_DETAILS, details.c_str());
+            const auto resource = FindResourceW(app->instance, MAKEINTRESOURCEW(IDR_LICENSE), RT_RCDATA);
+            const auto loaded = resource ? LoadResource(app->instance, resource) : nullptr;
+            const auto data = loaded ? static_cast<const char*>(LockResource(loaded)) : nullptr;
+            const auto size = resource ? static_cast<int>(SizeofResource(app->instance, resource)) : 0;
+            const int count = data && size > 0 ? MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, data, size, nullptr, 0) : 0;
+            if (!count) throw DWORD(ERROR_INVALID_DATA);
+            std::wstring license(count, L'\0');
+            if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, data, size, license.data(), count))
+                throw GetLastError();
+            std::wstring text;
+            text.reserve(license.size() + 32);
+            for (const auto ch : license) {
+                if (ch == L'\n' && (text.empty() || text.back() != L'\r')) text += L'\r';
+                text += ch;
+            }
+            SetDlgItemTextW(hwnd, IDC_ABOUT_LICENSE, text.c_str());
+            SetDlgItemTextW(hwnd, IDOK, app->tr(L"Close", L"Закрыть"));
+            SetFocus(GetDlgItem(hwnd, IDOK));
+            SendDlgItemMessageW(hwnd, IDC_ABOUT_LICENSE, EM_SETSEL, 0, 0);
+            return FALSE;
+        } catch (...) {
+            app->message(hwnd, app->tr(L"Could not load the license.", L"Не удалось загрузить лицензию."),
+                         appName, MB_OK | MB_ICONERROR);
+            EndDialog(hwnd, IDCANCEL);
+            return TRUE;
+        }
+    }
+    if (message == WM_CTLCOLORDLG) return reinterpret_cast<INT_PTR>(app->background);
+    if (message == WM_CTLCOLORSTATIC) {
+        const auto dc = reinterpret_cast<HDC>(wParam);
+        const auto child = reinterpret_cast<HWND>(lParam);
+        const bool license = child == GetDlgItem(hwnd, IDC_ABOUT_LICENSE);
+        SetTextColor(dc, child == GetDlgItem(hwnd, IDC_ABOUT_TITLE) ? accent : ink);
+        SetBkColor(dc, license ? GetSysColor(COLOR_WINDOW) : canvas);
+        return reinterpret_cast<INT_PTR>(license ? GetSysColorBrush(COLOR_WINDOW) : app->background);
+    }
+    if (message == WM_CLOSE || (message == WM_COMMAND &&
+        (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL))) {
+        EndDialog(hwnd, IDOK);
+        return TRUE;
+    }
+    return FALSE;
 }
 
 void App::selectAll() {
@@ -1398,7 +1502,7 @@ bool App::key(HWND hwnd, UINT keyCode) {
         return true;
     }
     if (keyCode == VK_RETURN && hwnd == threshold) {
-        selectSmaller();
+        selectBySize(sizeDirection);
         return true;
     }
     if (hwnd != pane.list) return false;
@@ -1658,7 +1762,8 @@ LRESULT App::handle(UINT message, WPARAM wParam, LPARAM lParam) {
                  (reason == CBN_SELCHANGE && !SendMessageW(languageChoice, CB_GETDROPPEDSTATE, 0, 0)))) {
                 changeLanguage();
             }
-            if (id == SelectSmall && reason == BN_CLICKED) selectSmaller();
+            if (id == SelectSize && reason == BN_CLICKED) showSizeMenu();
+            if (id == About && reason == BN_CLICKED && !operation) showAbout();
             if (id == SelectAll && reason == BN_CLICKED) selectAll();
             if (id == BatchRename && reason == BN_CLICKED) openRename();
             if (id == Refresh && reason == BN_CLICKED) {

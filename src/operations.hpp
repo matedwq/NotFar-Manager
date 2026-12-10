@@ -16,7 +16,16 @@ struct SelectionInfo {
 enum class LinkKind { Hard, Symbolic, Junction };
 enum class TimeKind { Modified, Created, Accessed, Changed };
 
-Listing findSmallFiles(std::wstring path, std::uint64_t limit, Sort sort, Progress& progress);
+enum class SizeDirection { Smaller, Bigger };
+struct SizeFilter {
+    std::uint64_t limit;
+    SizeDirection direction;
+    constexpr bool matches(std::uint64_t size) const {
+        return direction == SizeDirection::Bigger ? size > limit : size < limit;
+    }
+};
+
+Listing findFilesBySize(std::wstring path, SizeFilter filter, Sort sort, Progress& progress);
 OperationResult deleteFiles(const Directory& dir, const std::vector<Index>& selected, Progress& progress,
                             Language language = Language::English, bool wipe = false);
 OperationResult transferItems(const Directory& dir, std::span<const Index> selected, Name destination,
