@@ -1,5 +1,7 @@
 #include "../src/operations.hpp"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -40,11 +42,24 @@ void prepare(const fs::path& root) {
 }
 void measure(const fs::path& root) {
     Progress progress;
-    auto start = Clock::now();
-    const auto listing = readDirectory((root / L"flat").wstring(), {}, progress);
-    const auto readMs = elapsed(start);
+    const auto path = (root / L"flat").wstring();
+    const auto listing = readDirectory(path, {}, progress);
     require(listing.directory->fileCount == flatCount && listing.order.size() == flatCount, "flat file count");
-    start = Clock::now();
+    std::array<double, 7> reads{}, nameSorts{};
+    for (std::size_t i = 0; i < reads.size(); ++i) {
+        auto start = Clock::now();
+        const auto fresh = readDirectory(path, {}, progress);
+        reads[i] = elapsed(start);
+        require(fresh.directory->fileCount == flatCount && fresh.order.size() == flatCount, "repeated flat count");
+        start = Clock::now();
+        const auto names = sortDirectory(*fresh.directory, {Column::Name, false}, progress);
+        nameSorts[i] = elapsed(start);
+        require(names == fresh.order, "name sort parity");
+    }
+    std::sort(reads.begin(), reads.end());
+    std::sort(nameSorts.begin(), nameSorts.end());
+    const auto readMs = reads[3], nameSortMs = nameSorts[3];
+    auto start = Clock::now();
     const auto order = sortDirectory(*listing.directory, {Column::Size, true}, progress);
     const auto sortMs = elapsed(start);
     require(order.size() == flatCount, "flat sort count");
@@ -89,7 +104,8 @@ void measure(const fs::path& root) {
 #endif
     const auto recursiveMs = elapsed(start);
     require(recursive.order.size() == nestedCount / 2, "recursive smaller count");
-    std::cout << "{\"read_name_sort_ms\":" << readMs << ",\"flat_size_sort_ms\":" << sortMs
+    std::cout << "{\"read_name_sort_ms\":" << readMs << ",\"name_sort_only_ms\":" << nameSortMs
+              << ",\"flat_size_sort_ms\":" << sortMs
               << ",\"synthetic_size_sort_ms\":" << syntheticMs << ",\"local_filter_ms\":" << localMs
               << ",\"recursive_smaller_ms\":" << recursiveMs << ",\"local_matches\":" << matches;
 #ifndef NOTFAR_PERF_BASELINE
