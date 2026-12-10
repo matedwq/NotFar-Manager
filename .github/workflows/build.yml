@@ -50,9 +50,11 @@ jobs:
           if ((Get-Item $exe).VersionInfo.FileDescription -ne "NotFar Manager for Windows $env:NOTFAR_ARCH") {
             throw "The executable description does not match its architecture"
           }
-          if ((Get-Item $exe).VersionInfo.ProductVersion -ne '1.6.0') {
-            throw 'The product version does not match 1.6.0'
+          $version = [regex]::Match((Get-Content src/resource.h -Raw), '(?m)^#define NOTFAR_VERSION "([^"]+)"\r?$').Groups[1].Value
+          if (!$version -or (Get-Item $exe).VersionInfo.ProductVersion -ne $version) {
+            throw 'The product version does not match the source version'
           }
+          Write-Host "Executable size: $($bytes.Length) bytes"
           $app = Start-Process $exe -PassThru
           try {
             $deadline = [DateTime]::UtcNow.AddSeconds(20)

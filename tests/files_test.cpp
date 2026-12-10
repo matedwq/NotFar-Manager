@@ -1,5 +1,7 @@
 #include "../src/operations.hpp"
 #include "../src/text_files.hpp"
+#include "../src/resource.h"
+#include "../third_party/miniz/miniz.h"
 
 #include <aclapi.h>
 #include <sddl.h>
@@ -7,6 +9,9 @@
 #include <array>
 #include <chrono>
 #include <filesystem>
+#include <cstring>
+#include <fstream>
+#include <iterator>
 #include <iostream>
 #include <stdexcept>
 
@@ -17,6 +22,62 @@ using Clock = std::chrono::steady_clock;
 
 void check(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
+}
+
+void embeddedResources(const wchar_t* path) {
+    const auto module = LoadLibraryExW(path, nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    check(module != nullptr, "open built PE resources");
+    struct ModuleGuard { HMODULE module; ~ModuleGuard() { FreeLibrary(module); } } guard{module};
+    auto resource = [&](int id, LPCWSTR type) {
+        const auto found = FindResourceW(module, MAKEINTRESOURCEW(id), type);
+        check(found != nullptr, "embedded PE resource exists");
+        const auto loaded = LoadResource(module, found);
+        const auto data = loaded ? static_cast<const unsigned char*>(LockResource(loaded)) : nullptr;
+        const auto size = SizeofResource(module, found);
+        check(data && size, "embedded PE resource readable");
+        return std::span<const unsigned char>(data, size);
+    };
+    const auto le16 = [](auto bytes, std::size_t at) {
+        return static_cast<unsigned>(bytes[at]) | (static_cast<unsigned>(bytes[at + 1]) << 8);
+    };
+    const auto be32 = [](auto bytes, std::size_t at) {
+        std::uint32_t value = 0;
+        for (unsigned i = 0; i < 4; ++i) value = (value << 8) | bytes[at + i];
+        return value;
+    };
+    const auto group = resource(IDI_NOTFAR, RT_GROUP_ICON);
+    constexpr std::array<unsigned, 7> dimensions{16, 24, 32, 48, 64, 128, 256};
+    constexpr std::array<std::uint32_t, 7> originalAdler{
+        0x3e401e83, 0x04d5e9d5, 0x63e69d9c, 0x6fc20d1e, 0x24f06a76, 0x8567dc8a, 0x1c1731f2};
+    check(group.size() == 6 + 14 * dimensions.size() && le16(group, 0) == 0 &&
+          le16(group, 2) == 1 && le16(group, 4) == dimensions.size(), "all seven icon sizes in PE");
+    std::size_t iconBytes = 6 + 16 * dimensions.size();
+    for (std::size_t i = 0; i < dimensions.size(); ++i) {
+        const auto entry = 6 + 14 * i;
+        const auto dim = dimensions[i];
+        const auto png = resource(le16(group, entry + 12), RT_ICON);
+        constexpr unsigned char signature[]{137, 80, 78, 71, 13, 10, 26, 10};
+        check(png.size() >= 57 && std::memcmp(png.data(), signature, sizeof(signature)) == 0 &&
+              be32(png, 16) == dim && be32(png, 20) == dim, "original PNG dimensions");
+        const auto length = be32(png, 33);
+        check(png.size() == 57u + length && std::memcmp(png.data() + 37, "IDAT", 4) == 0,
+              "PNG IDAT layout");
+        check(mz_crc32(0, png.data() + 37, length + 4) == be32(png, 41 + length), "PNG IDAT CRC");
+        std::vector<unsigned char> pixels((dim * 4 + 1) * dim);
+        mz_ulong rawLength = static_cast<mz_ulong>(pixels.size());
+        check(mz_uncompress(pixels.data(), &rawLength, png.data() + 41, length) == MZ_OK &&
+              rawLength == pixels.size() &&
+              mz_adler32(1, pixels.data(), pixels.size()) == originalAdler[i],
+              "lossless PNG scanlines match original");
+        iconBytes += png.size();
+    }
+    check(iconBytes <= 15126, "optimized icon size");
+    const auto license = resource(IDR_LICENSE, RT_RCDATA);
+    std::ifstream source("LICENSE", std::ios::binary);
+    const std::string expected((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
+    check(source.is_open() && license.size() == expected.size() &&
+          std::memcmp(license.data(), expected.data(), license.size()) == 0, "complete MIT license embedded");
+    std::cout << "Embedded icon: " << iconBytes << " bytes, seven verified PNG sizes; MIT license verified\n";
 }
 
 struct Fixture {
@@ -485,7 +546,9 @@ void syntheticSort(std::size_t count) {
 
 int wmain(int argc, wchar_t** argv) {
     try {
-        if (argc == 4 && Name(argv[1]) == L"--scan") {
+        if (argc == 3 && Name(argv[1]) == L"--resources") {
+            embeddedResources(argv[2]);
+        } else if (argc == 4 && Name(argv[1]) == L"--scan") {
             const auto count = parseNumber(argv[3]);
             check(count.has_value(), "expected count");
             scan(argv[2], static_cast<std::size_t>(*count));

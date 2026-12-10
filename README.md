@@ -56,3 +56,5 @@ Use Visual Studio Build Tools 2022 or later with **Desktop development with C++*
 - `build\files-test.exe --benchmark 200000` creates a temporary dataset, runs the same measurements, and removes the test files.
 
 NotFar is written in C++20 and uses Win32. It reads batches of directory entries through `GetFileInformationByHandleEx`, with a fallback to `FindFirstFileExW`. Each directory entry supplies the name, size, and file or folder type. Reading, sorting, and file operations run on background threads. Virtual lists request text for visible rows. The batch enumeration approach is inspired by [Far Manager](https://github.com/FarGroup/FarManager).
+
+The application icon is stored as losslessly compressed PNG data in `src/embedded_icon.hpp`; the build reconstructs its PE resource without any external image source. The native test suite checks all seven icon sizes and the embedded MIT license. Release builds use MSVC whole-program optimization and linker dead-code elimination without an executable packer.
