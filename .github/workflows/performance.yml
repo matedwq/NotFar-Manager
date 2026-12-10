@@ -1,0 +1,41 @@
+name: Performance comparison 1.5.0 vs 1.6.0
+
+on:
+  push:
+    branches: [v1.6.0_About_Size_Filter_Embedded_Icon]
+    paths:
+      - 'src/**'
+      - 'build.cmd'
+      - 'tests/performance.cpp'
+      - 'tests/compare-performance.ps1'
+      - '.github/workflows/performance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compare same-machine performance
+        shell: pwsh
+        run: ./tests/compare-performance.ps1 -Architecture ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: performance-${{ matrix.arch }}
+          path: performance-${{ matrix.arch }}.json
+          if-no-files-found: warn
