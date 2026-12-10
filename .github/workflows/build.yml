@@ -66,6 +66,40 @@ jobs:
             } while ([DateTime]::UtcNow -lt $deadline)
             if ($app.MainWindowTitle -ne 'NotFar Manager') { throw 'NotFar did not open its main window' }
             Write-Host "Verified the native $env:NOTFAR_ARCH GUI"
+            Add-Type -TypeDefinition @'
+          using System;
+          using System.Text;
+          using System.Runtime.InteropServices;
+          public static class NotFarAbout {
+              [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+              [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+              [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+              [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageW")] public static extern IntPtr ReadText(IntPtr h, uint m, IntPtr w, StringBuilder l);
+              [DllImport("user32.dll", EntryPoint="SendMessageW")] public static extern IntPtr Send(IntPtr h, uint m, IntPtr w, IntPtr l);
+          }
+          '@
+            $main = $app.MainWindowHandle
+            if (![NotFarAbout]::PostMessage($main, 0x111, [IntPtr]210, [IntPtr]::Zero)) { throw 'Cannot open About' }
+            $dialog = [IntPtr]::Zero
+            $deadline = [DateTime]::UtcNow.AddSeconds(10)
+            do {
+              $popup = [NotFarAbout]::GetWindow($main, 6)
+              if ($popup -ne $main -and [NotFarAbout]::GetDlgItem($popup, 173) -ne [IntPtr]::Zero) { $dialog = $popup; break }
+              Start-Sleep -Milliseconds 100
+            } while ([DateTime]::UtcNow -lt $deadline)
+            if ($dialog -eq [IntPtr]::Zero) { throw 'About dialog did not open' }
+            $details = [NotFarAbout]::GetDlgItem($dialog, 172)
+            $license = [NotFarAbout]::GetDlgItem($dialog, 173)
+            $buffer = [Text.StringBuilder]::new(2048)
+            [void][NotFarAbout]::ReadText($details, 0xD, [IntPtr]2048, $buffer)
+            $architecture = if ($env:NOTFAR_ARCH -eq 'x64') { 'AMD64' } else { 'ARM64' }
+            if (!$buffer.ToString().Contains("$version ($architecture)") -or !$buffer.ToString().Contains('matedwq')) { throw "Incorrect About metadata: $buffer" }
+            [void]$buffer.Clear()
+            [void][NotFarAbout]::ReadText($license, 0xD, [IntPtr]2048, $buffer)
+            if (!$buffer.ToString().Contains('MIT License') -or !$buffer.ToString().Contains('SOFTWARE.')) { throw 'About license text is incomplete' }
+            if ([NotFarAbout]::Send($license, 0xB0, [IntPtr]::Zero, [IntPtr]::Zero) -ne [IntPtr]::Zero) { throw 'License text is initially selected' }
+            if (![NotFarAbout]::PostMessage($dialog, 0x111, [IntPtr]1, [IntPtr]::Zero)) { throw 'Cannot close About' }
+            Write-Host "About verified: $version ($architecture), full MIT license, no initial selection"
           } finally {
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
           }

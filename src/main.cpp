@@ -863,7 +863,14 @@ INT_PTR CALLBACK App::aboutCallback(HWND hwnd, UINT message, WPARAM wParam, LPAR
         try {
             SetWindowTextW(hwnd, app->tr(L"About NotFar Manager", L"О программе NotFar Manager"));
             SetDlgItemTextW(hwnd, IDC_ABOUT_TITLE, appName);
-            const std::wstring details = std::wstring(app->tr(L"Version: ", L"Версия: ")) + NOTFAR_VERSION_W
+#if defined(_M_ARM64)
+            constexpr auto architecture = L" (ARM64)";
+#elif defined(_M_X64)
+            constexpr auto architecture = L" (AMD64)";
+#else
+#error Unsupported NotFar architecture
+#endif
+            const std::wstring details = std::wstring(app->tr(L"Version: ", L"Версия: ")) + NOTFAR_VERSION_W + architecture
                 + L"\r\n" + app->tr(L"Author: ", L"Автор: ") + L"matedwq"
                 + L"\r\n" + app->tr(L"License: ", L"Лицензия: ") + L"MIT";
             SetDlgItemTextW(hwnd, IDC_ABOUT_DETAILS, details.c_str());
@@ -884,8 +891,9 @@ INT_PTR CALLBACK App::aboutCallback(HWND hwnd, UINT message, WPARAM wParam, LPAR
             }
             SetDlgItemTextW(hwnd, IDC_ABOUT_LICENSE, text.c_str());
             SetDlgItemTextW(hwnd, IDOK, app->tr(L"Close", L"Закрыть"));
+            SetFocus(GetDlgItem(hwnd, IDOK));
             SendDlgItemMessageW(hwnd, IDC_ABOUT_LICENSE, EM_SETSEL, 0, 0);
-            return TRUE;
+            return FALSE;
         } catch (...) {
             app->message(hwnd, app->tr(L"Could not load the license.", L"Не удалось загрузить лицензию."),
                          appName, MB_OK | MB_ICONERROR);

@@ -7,7 +7,7 @@ NotFar Manager is a portable 64-bit file manager for Windows, based on the dual-
 
 Run the downloaded file directly. See the [latest release notes](https://github.com/matedwq/NotFar-Manager/releases/latest) for changes.
 
-The interface starts in English. Use the dropdown in the upper-right corner to switch between **English** and **Русский**. Changes take effect immediately, and the app remembers your choice. Click **About** next to the language menu to view the version, author and complete MIT license.
+The interface starts in English. Use the dropdown in the upper-right corner to switch between **English** and **Русский**. Changes take effect immediately, and the app remembers your choice. Click **About** next to the language menu to view the version, native architecture (AMD64 or ARM64), author and complete MIT license.
 
 ## Working with files
 
