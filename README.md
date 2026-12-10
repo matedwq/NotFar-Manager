@@ -7,7 +7,7 @@ NotFar Manager is a portable 64-bit file manager for Windows, based on the dual-
 
 Run the downloaded file directly. See the [latest release notes](https://github.com/matedwq/NotFar-Manager/releases/latest) for changes.
 
-The interface starts in English. Use the dropdown in the upper-right corner to switch between **English** and **Русский**. Changes take effect immediately, and the app remembers your choice.
+The interface starts in English. Use the dropdown in the upper-right corner to switch between **English** and **Русский**. Changes take effect immediately, and the app remembers your choice. Click **About** next to the language menu to view the version, author and complete MIT license.
 
 ## Working with files
 
@@ -15,7 +15,7 @@ The interface starts in English. Use the dropdown in the upper-right corner to s
 2. Click **Name**, **Type**, or **Size** to sort. Click the same heading again to reverse the order. Click **Refresh** or press **F5** to reread the folder in the active pane.
 3. Left-click a file or folder to select it and clear the previous selection. **Shift+click** selects the range from the first file to the clicked file, including both endpoints. **Ctrl+click** adds or removes individual files. **Insert** and **Space** also toggle individual files.
 4. Click **Select all** or press **Ctrl+A** to select all files and folders in the active pane. Selected rows appear in red.
-5. **Select files smaller than** replaces the selection with files strictly below the byte threshold, which starts at **2048**. Check **Include subfolders** to show and select matches throughout the folder tree. Results show relative paths. The search skips inaccessible folders and does not follow directory links. Press **F5** or click the up arrow to return to the folder view. **Clear selection** removes all marks. **Delete selected** permanently removes the marked files after confirmation.
+5. Click **Select files smaller than** to open the size menu and choose **Select files smaller than** or **Select files bigger than**. The chosen command replaces the selection with files strictly below or above the byte threshold, which starts at **2048**. Equal sizes and folders are excluded. Press **Enter** in the threshold field to repeat the last chosen command. Check **Include subfolders** to show and select matches throughout the folder tree. Results show relative paths. The search skips inaccessible folders and does not follow directory links. Press **F5** or click the up arrow to return to the folder view. **Clear selection** removes all marks. **Delete selected** permanently removes the marked files after confirmation.
 
 Select at least one item, then click **Batch rename** or press **Ctrl+M** to preview the changes. Use **[C]** for the counter, **[N]** for the original name, and **[E]** for the original extension. Masks can also include literal text. The counter follows the order of the files in the pane. With a start of 1, a step of 1, and 8 digits, the first name could be `00000001.png`. Choose **Digits** from 1 to 15. This is the minimum width, including leading zeros. Use a negative step to count down.
 

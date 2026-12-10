@@ -37,3 +37,16 @@
 #define IDC_FOLDER_LIST     164
 #define IDC_FOLDER_STATUS   165
 #define IDC_FOLDER_OPEN     166
+
+// One source for the About window and PE version strings.
+#define NOTFAR_VERSION_NUMBER 1,6,0,0
+#define NOTFAR_VERSION "1.6.0"
+#define NOTFAR_WIDEN_IMPL(x) L##x
+#define NOTFAR_WIDEN(x) NOTFAR_WIDEN_IMPL(x)
+#define NOTFAR_VERSION_W NOTFAR_WIDEN(NOTFAR_VERSION)
+
+#define IDD_ABOUT           170
+#define IDC_ABOUT_TITLE     171
+#define IDC_ABOUT_DETAILS   172
+#define IDC_ABOUT_LICENSE   173
+#define IDR_LICENSE         201

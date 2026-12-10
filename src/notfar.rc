@@ -2,7 +2,12 @@
 #include <commctrl.h>
 #include "resource.h"
 
-IDI_NOTFAR ICON "notfar.ico"
+// The build reconstructs the C++-embedded icon in the architecture's output folder.
+#ifdef NOTFAR_ARM64
+IDI_NOTFAR ICON "build/arm64/notfar.ico"
+#else
+IDI_NOTFAR ICON "build/notfar.ico"
+#endif
 1 RT_MANIFEST "notfar.manifest"
 
 #ifdef NOTFAR_ARM64
@@ -12,8 +17,8 @@ IDI_NOTFAR ICON "notfar.ico"
 #endif
 
 1 VERSIONINFO
-FILEVERSION 1,5,0,0
-PRODUCTVERSION 1,5,0,0
+FILEVERSION NOTFAR_VERSION_NUMBER
+PRODUCTVERSION NOTFAR_VERSION_NUMBER
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -22,9 +27,10 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", NOTFAR_DESCRIPTION
-            VALUE "FileVersion", "1.5.0"
+            VALUE "FileVersion", NOTFAR_VERSION
             VALUE "ProductName", "NotFar Manager"
-            VALUE "ProductVersion", "1.5.0"
+            VALUE "ProductVersion", NOTFAR_VERSION
+            VALUE "LegalCopyright", "Copyright (c) 2026 matedwq"
         END
     END
     BLOCK "VarFileInfo"
@@ -68,6 +74,7 @@ BEGIN
 END
 
 200 RCDATA "third_party/miniz/LICENSE"
+IDR_LICENSE RCDATA "LICENSE"
 
 IDD_TEXT_VIEW DIALOGEX 0, 0, 474, 300
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
@@ -116,4 +123,15 @@ BEGIN
     LTEXT           "", IDC_FOLDER_STATUS, 9, 206, 370, 11, SS_NOPREFIX | SS_ENDELLIPSIS
     DEFPUSHBUTTON   "", IDOK, 219, 219, 92, 16
     PUSHBUTTON      "", IDCANCEL, 317, 219, 62, 16
+END
+
+IDD_ABOUT DIALOGEX 0, 0, 370, 245
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION ""
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT           "", IDC_ABOUT_TITLE, 10, 9, 350, 13, SS_NOPREFIX
+    LTEXT           "", IDC_ABOUT_DETAILS, 10, 26, 350, 36, SS_NOPREFIX
+    EDITTEXT        IDC_ABOUT_LICENSE, 10, 66, 350, 148, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "", IDOK, 284, 220, 76, 17
 END

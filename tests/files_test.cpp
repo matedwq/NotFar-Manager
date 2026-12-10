@@ -116,14 +116,30 @@ void recursiveSelection() {
     f.file(L"nested.ext\\inner\\at-limit.txt", 2048);
     f.file(L"other\\.hidden", 10);
     Progress progress;
-    const auto listing = findSmallFiles(f.path.wstring(), 2048, {Column::Size, false}, progress);
+    const auto listing = findFilesBySize(f.path.wstring(), {2048, SizeDirection::Smaller}, {Column::Size, false}, progress);
     const auto& dir = *listing.directory;
     check(dir.recursive && listing.order.size() == 3 && dir.name(listing.order.front()) == L"root.bin",
           "recursive search includes root and nested files strictly below threshold");
     const auto nested = find(dir, L"nested.ext\\inner\\first.txt");
     check(dir.stem(nested) == L"first" && dir.extension(nested) == L"txt" &&
           dir.extension(find(dir, L"other\\.hidden")).empty(), "relative names use leaf extensions");
-    check(findSmallFiles(dir.path, 0, {}, progress).order.empty(), "zero threshold");
+    check(findFilesBySize(dir.path, {0, SizeDirection::Smaller}, {}, progress).order.empty(), "zero smaller threshold");
+    const auto bigger = findFilesBySize(dir.path, {2047, SizeDirection::Bigger}, {}, progress);
+    check(bigger.order.size() == 1 &&
+          bigger.directory->name(bigger.order.front()) == L"nested.ext\\inner\\at-limit.txt",
+          "recursive bigger search excludes equal sizes and folders");
+    check(findFilesBySize(dir.path, {2048, SizeDirection::Bigger}, {}, progress).order.empty(),
+          "bigger search excludes exact threshold");
+    check(findFilesBySize(dir.path, {0, SizeDirection::Bigger}, {}, progress).order.size() == 3,
+          "bigger than zero excludes empty files");
+    constexpr auto maxSize = ~std::uint64_t{0};
+    check(findFilesBySize(dir.path, {maxSize, SizeDirection::Bigger}, {}, progress).order.empty(),
+          "maximum threshold does not overflow");
+    constexpr SizeFilter smaller{2048, SizeDirection::Smaller}, larger{2048, SizeDirection::Bigger};
+    static_assert(smaller.matches(2047) && !smaller.matches(2048) && !smaller.matches(2049));
+    static_assert(!larger.matches(2047) && !larger.matches(2048) && larger.matches(2049));
+    static_assert(SizeFilter{maxSize, SizeDirection::Smaller}.matches(maxSize - 1));
+    static_assert(!SizeFilter{maxSize, SizeDirection::Bigger}.matches(maxSize));
 
     auto result = transferItems(dir, {&nested, 1}, (f.path / L"copies").wstring(), false, progress, Language::English);
     check(result.changed == 1 && f.exists(L"copies\\first.txt"), "copy search result by its leaf name");
@@ -133,7 +149,7 @@ void recursiveSelection() {
     check(!result.rejected.empty() && f.exists(dir.name(nested)), "rename checks files outside search results");
     result = renameFiles(dir, {nested}, {}, progress);
     check(result.changed == 1 && f.exists(L"nested.ext\\inner\\00000001.txt"), "batch rename keeps original parent");
-    const auto fresh = findSmallFiles(dir.path, 2048, {}, progress);
+    const auto fresh = findFilesBySize(dir.path, {2048, SizeDirection::Smaller}, {}, progress);
     result = deleteFiles(*fresh.directory, {find(*fresh.directory, L"nested.ext\\inner\\00000001.txt")}, progress);
     check(result.changed == 1 && !f.exists(L"nested.ext\\inner\\00000001.txt") &&
           f.exists(L"nested.ext\\inner\\at-limit.txt"), "delete selected result by its full relative path");
